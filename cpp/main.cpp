@@ -3,6 +3,9 @@
 #include <cctype>
 #include <stdexcept>
 #include <unordered_set>
+#include <fstream>
+#include <sstream>
+
 
 char Lexer::peek() const {
     return (cursor < source.length()) ? source[cursor] : '\0';
@@ -84,7 +87,9 @@ Token Lexer::readIdentifierOrKeyword() {
     std::string text(source.substr(start, cursor - start));
     TokenType type = TokenType::IDENT;
 
-    if (text == "fn") type = TokenType::FUNC;
+    if (text == "use") type = TokenType::USE;
+    else if (text == "read") type = TokenType::READ;
+    else if (text == "fn") type = TokenType::FUNC;
     else if (text == "struct") type = TokenType::STRUCT;
     else if (text == "if") type = TokenType::IF;
     else if (text == "else") type = TokenType::ELSE;
@@ -246,19 +251,30 @@ std::string tokenTypeToString(TokenType type) {
         case TokenType::COMMA:      return "COMMA";
         case TokenType::IDENT:      return "IDENT";
         case TokenType::NEWLINE:    return "NEWLINE";
+        case TokenType::USE:        return "USE";
+        case TokenType::READ:       return "READ";
+
         default:                    return "EOF";
     }
 }
 
-int main() {
-    // Exact same sample script from your Python lexer.py!
-    std::string sample = R"(struct Sensor { id: i16, temp: f32 }
-fn check(data) {
-    @arr:i16 data |> if(>50) { *2 } else { *0 } |> !
-})";
+int main(int argc, char* argv[]) {
+    // Use the filename passed in terminal (e.g., .\optilang.exe demo.opti), or default to "test.opti"
+    std::string filename = (argc > 1) ? argv[1] : "test.opti";
+
+    std::ifstream file(filename);
+    if (!file.is_open()) {
+        std::cerr << "Error: Could not open file '" << filename << "'\n";
+        return 1;
+    }
+
+    // Read the entire file into a single string
+    std::stringstream buffer;
+    buffer << file.rdbuf();
+    std::string sourceCode = buffer.str();
 
     try {
-        Lexer lexer(sample);
+        Lexer lexer(sourceCode);
         std::vector<Token> tokens = lexer.tokenize();
 
         std::cout << "[";
@@ -269,6 +285,7 @@ fn check(data) {
         std::cout << "]\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << "\n";
+        return 1;
     }
 
     return 0;

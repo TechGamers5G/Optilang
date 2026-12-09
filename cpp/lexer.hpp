@@ -8,6 +8,8 @@
 enum class TokenType {
     STRUCT_DEF,   // @arr:i16, @stk:i8, @arr:Sensor
     PIPE,         // |>
+    USE,          // use "helpers.opti"
+    READ,         // read "data.csv" / "doc.pdf" / "files.zip"
     FUNC,         // fn
     STRUCT,       // struct
     LOOP,         // ~
@@ -19,7 +21,7 @@ enum class TokenType {
     OP,           // +, -, *, /
     OUTPUT,       // !
     ASSIGN,       // =
-    COLON_TYPE,   // : (when used inside struct fields or standalone)
+    COLON_TYPE,   // :
     LPAREN,       // (
     RPAREN,       // )
     LBRACE,       // {
@@ -31,6 +33,7 @@ enum class TokenType {
     NEWLINE,      // \n
     END_OF_FILE
 };
+
 
 struct Token {
     TokenType type;

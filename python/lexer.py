@@ -6,12 +6,14 @@ VALID_TYPES = {"i8", "i16", "i32", "f32"}
 TOKEN_RULES = [
     ("STRUCT_DEF", r"@[a-zA-Z0-9_:]+"),         # @arr:i16, @stk:i8, @arr:Sensor
     ("PIPE",       r"\|>"),                     # |> (Conveyor belt pipe)
+    ("USE",        r"\buse\b"),                 # use "helpers.opti" (Import .opti files)
+    ("READ",       r"\bread\b"),                # read "data.csv" / "doc.pdf" / "files.zip"
     ("FUNC",       r"\bfn\b"),                  # fn (Function)
     ("STRUCT",     r"\bstruct\b"),              # struct (Lightweight data blueprint)
     ("LOOP",       r"~"),                       # ~ (Loop)
     ("IF",         r"\?|\bif\b"),               # ? or if
     ("ELSE",       r":|\belse\b"),              # : or else
-    ("STRING",     r'"[^"]*"'),                 # "Hello World"
+    ("STRING",     r'"[^"]*"'),                 # "Hello World", "doc.pdf", "data.zip"
     ("NUMBER",     r"\b\d+(?:\.\d+)?\b"),       # 2, 5, 50, 3.14
     ("COMPARE",    r"==|!=|<=|>=|<|>"),         # >, <, ==, !=
     ("OP",         r"[\+\-\*/]"),               # +, -, *, /
@@ -68,7 +70,6 @@ def tokenize(code):
                     code, pos,
                     f"Invalid container '@{container}'. Expected @arr, @stk, or @que."
                 ))
-            # Allow built-in types (i8, i16, i32, f32) OR custom struct names (capitalized, e.g. Sensor)
             is_custom_struct = dtype[0].isupper() if dtype else False
             if (dtype not in VALID_TYPES and not is_custom_struct) or len(parts) > 2:
                 raise SyntaxError(format_error(
@@ -81,9 +82,7 @@ def tokenize(code):
         
     return tokens
 
-# --- TEST: Struct + Function + Pipeline ---
-sample = """struct Sensor { id: i16, temp: f32 }
-fn check(data) {
-    @arr:i16 data |> if(>50) { *2 } else { *0 } |> !
-}"""
-print(tokenize(sample))
+# --- TEST: .opti Import + File & ZIP Reading ---
+sample_code = """use "math_helpers.opti"
+read "scores.zip" |> @arr:i16 |> if(>50) { *2 } else { *0 } |> !"""
+print(tokenize(sample_code))
