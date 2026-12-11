@@ -1,11 +1,10 @@
 #include "lexer.hpp"
 #include <iostream>
+#include <fstream>
+#include <sstream>
 #include <cctype>
 #include <stdexcept>
 #include <unordered_set>
-#include <fstream>
-#include <sstream>
-
 
 char Lexer::peek() const {
     return (cursor < source.length()) ? source[cursor] : '\0';
@@ -23,7 +22,6 @@ char Lexer::advance() {
 }
 
 void Lexer::throwSyntaxError(size_t errorPos, const std::string& message) const {
-    // Find the start and end of the line where the error happened
     size_t lineStart = source.rfind('\n', errorPos == 0 ? 0 : errorPos - 1);
     lineStart = (lineStart == std::string_view::npos) ? 0 : lineStart + 1;
 
@@ -51,14 +49,13 @@ Token Lexer::readStructDef() {
 
     std::string_view rawTag = source.substr(bodyStart, cursor - bodyStart);
     
-    // Split around ':' into container and dtype
     size_t firstColon = rawTag.find(':');
     size_t secondColon = (firstColon != std::string_view::npos) ? rawTag.find(':', firstColon + 1) : std::string_view::npos;
 
     std::string container = std::string(rawTag.substr(0, firstColon));
     std::string dtype = (firstColon != std::string_view::npos) 
                         ? std::string(rawTag.substr(firstColon + 1, secondColon - firstColon - 1)) 
-                        : "i32"; // Default to i32 just like Python
+                        : "i32";
 
     static const std::unordered_set<std::string> VALID_CONTAINERS = {"arr", "stk", "que"};
     static const std::unordered_set<std::string> VALID_TYPES = {"i8", "i16", "i32", "f32"};
@@ -91,6 +88,8 @@ Token Lexer::readIdentifierOrKeyword() {
     else if (text == "read") type = TokenType::READ;
     else if (text == "fn") type = TokenType::FUNC;
     else if (text == "struct") type = TokenType::STRUCT;
+    else if (text == "as") type = TokenType::CAST;
+    else if (text == "clamp") type = TokenType::CLAMP;
     else if (text == "if") type = TokenType::IF;
     else if (text == "else") type = TokenType::ELSE;
 
@@ -111,7 +110,6 @@ Token Lexer::readString() {
     }
 
     advance(); // Consume closing '"'
-    // Include quotes in value to match Python's r'"[^"]*"'
     std::string text(source.substr(startPos, cursor - startPos));
     return {TokenType::STRING, text, startLine};
 }
@@ -124,9 +122,8 @@ Token Lexer::readNumber() {
         advance();
     }
 
-    // Handle decimals like 3.14
     if (peek() == '.' && std::isdigit(peekNext())) {
-        advance(); // Consume '.'
+        advance();
         while (std::isdigit(peek())) {
             advance();
         }
@@ -137,35 +134,29 @@ Token Lexer::readNumber() {
 
 std::vector<Token> Lexer::tokenize() {
     std::vector<Token> tokens;
-    bool insideStructBrace = false; // Tracks if ':' means COLON_TYPE vs ELSE
+    bool insideStructBrace = false;
 
     while (cursor < source.length()) {
         char c = peek();
         size_t pos = cursor;
         int currentLine = line;
 
-        // 1. Skip spaces and tabs (matches Python's SKIP rule)
         if (c == ' ' || c == '\t' || c == '\r') {
             advance();
         }
-        // 2. Group consecutive newlines (matches Python's r"\n+")
         else if (c == '\n') {
-            std::string nl;
             while (peek() == '\n') {
-                nl += advance();
+                advance();
             }
             tokens.push_back({TokenType::NEWLINE, "\\n", currentLine});
         }
-        // 3. Struct/Container definitions (@arr:i16)
         else if (c == '@') {
             tokens.push_back(readStructDef());
         }
-        // 4. Pipe operator (|>)
         else if (c == '|' && peekNext() == '>') {
             advance(); advance();
             tokens.push_back({TokenType::PIPE, "|>", currentLine});
         }
-        // 5. Comparison operators (==, !=, <=, >=, <, >)
         else if ((c == '=' || c == '!' || c == '<' || c == '>') && peekNext() == '=') {
             std::string op;
             op += advance();
@@ -176,21 +167,17 @@ std::vector<Token> Lexer::tokenize() {
             advance();
             tokens.push_back({TokenType::COMPARE, std::string(1, c), currentLine});
         }
-        // 6. Strings
         else if (c == '"') {
             tokens.push_back(readString());
         }
-        // 7. Numbers
         else if (std::isdigit(c)) {
             tokens.push_back(readNumber());
         }
-        // 8. Identifiers & Keywords (fn, struct, if, else)
         else if (std::isalpha(c) || c == '_') {
             Token tok = readIdentifierOrKeyword();
             if (tok.type == TokenType::STRUCT) insideStructBrace = true;
             tokens.push_back(tok);
         }
-        // 9. Single-character symbols
         else {
             advance();
             switch (c) {
@@ -230,8 +217,12 @@ std::string tokenTypeToString(TokenType type) {
     switch (type) {
         case TokenType::STRUCT_DEF: return "STRUCT_DEF";
         case TokenType::PIPE:       return "PIPE";
+        case TokenType::USE:        return "USE";
+        case TokenType::READ:       return "READ";
         case TokenType::FUNC:       return "FUNC";
         case TokenType::STRUCT:     return "STRUCT";
+        case TokenType::CAST:       return "CAST";
+        case TokenType::CLAMP:      return "CLAMP";
         case TokenType::LOOP:       return "LOOP";
         case TokenType::IF:         return "IF";
         case TokenType::ELSE:       return "ELSE";
@@ -251,27 +242,28 @@ std::string tokenTypeToString(TokenType type) {
         case TokenType::COMMA:      return "COMMA";
         case TokenType::IDENT:      return "IDENT";
         case TokenType::NEWLINE:    return "NEWLINE";
-        case TokenType::USE:        return "USE";
-        case TokenType::READ:       return "READ";
-
         default:                    return "EOF";
     }
 }
 
 int main(int argc, char* argv[]) {
-    // Use the filename passed in terminal (e.g., .\optilang.exe demo.opti), or default to "test.opti"
-    std::string filename = (argc > 1) ? argv[1] : "test.opti";
+    std::string sourceCode;
 
-    std::ifstream file(filename);
-    if (!file.is_open()) {
-        std::cerr << "Error: Could not open file '" << filename << "'\n";
-        return 1;
+    if (argc > 1) {
+        std::ifstream file(argv[1]);
+        if (!file.is_open()) {
+            std::cerr << "Error: Could not open file '" << argv[1] << "'\n";
+            return 1;
+        }
+        std::stringstream buffer;
+        buffer << file.rdbuf();
+        sourceCode = buffer.str();
+    } else {
+        // Default test showcasing positional struct init + explicit narrowing/clamping
+        sourceCode = R"(struct Sensor { id: i16, temp: f32 }
+s = Sensor(1, 36.5)
+@arr:i16 raw |> clamp(0, 255) |> as i8 |> !)";
     }
-
-    // Read the entire file into a single string
-    std::stringstream buffer;
-    buffer << file.rdbuf();
-    std::string sourceCode = buffer.str();
 
     try {
         Lexer lexer(sourceCode);
@@ -287,6 +279,5 @@ int main(int argc, char* argv[]) {
         std::cerr << e.what() << "\n";
         return 1;
     }
-
-    return 0;
+return 0;
 }

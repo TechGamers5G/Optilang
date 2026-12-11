@@ -12,6 +12,8 @@ enum class TokenType {
     READ,         // read "data.csv" / "doc.pdf" / "files.zip"
     FUNC,         // fn
     STRUCT,       // struct
+    CAST,         // as (Explicit type narrowing, e.g., as i8)
+    CLAMP,        // clamp (Explicit range clamping)
     LOOP,         // ~
     IF,           // ? or if
     ELSE,         // : or else
@@ -34,7 +36,6 @@ enum class TokenType {
     END_OF_FILE
 };
 
-
 struct Token {
     TokenType type;
     std::string value;
@@ -51,7 +52,6 @@ private:
     char peekNext() const;
     char advance();
     
-    // Error formatter with line & '^' pointer just like your Python code
     [[noreturn]] void throwSyntaxError(size_t errorPos, const std::string& message) const;
 
     Token readStructDef();
